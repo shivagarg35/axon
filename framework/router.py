@@ -61,14 +61,23 @@ class Router:
         node.handler = handler
 
     def include_router(self, other: "Router"):
-        """Attach another router under this one without re-registering all routes."""
+        """Attach another router's trie into this one (deep merge, no shared references)."""
         for method, root in other.routes.items():
             if method not in self.routes:
                 self.routes[method] = TrieNode()
+            self._merge_nodes(self.routes[method], root)
 
-            parent_root = self.routes[method]
-            for segment, child in root.children.items():
-                parent_root.children[segment] = child
+    def _merge_nodes(self, target: "TrieNode", source: "TrieNode"):
+        """Recursively merge source trie into target trie."""
+        if source.handler is not None:
+            target.handler = source.handler
+        for segment, child in source.children.items():
+            if segment not in target.children:
+                new_node = TrieNode()
+                new_node.param_name = child.param_name
+                new_node.param_type = child.param_type
+                target.children[segment] = new_node
+            self._merge_nodes(target.children[segment], child)
 
 
     async def handle(self, request):
