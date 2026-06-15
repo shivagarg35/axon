@@ -90,6 +90,18 @@ class Router:
         params = {}
         node = self.routes[method]
 
+        # Root path ("/") produces an empty segment list; the handler is stored
+        # under the empty-string child key produced by `"".split("/")` in _add.
+        if not path_segments:
+            root_handler_node = node.children.get("")
+            if root_handler_node and root_handler_node.handler:
+                request.params = params
+                handler = root_handler_node.handler
+                if asyncio.iscoroutinefunction(handler):
+                    return await handler(request)
+                return handler(request)
+            return Response(404, "Not Found")
+
         for seg in path_segments:
             if seg in node.children:  # static
                 node = node.children[seg]

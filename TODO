@@ -1,0 +1,64 @@
+# Test suite issues found by code review
+
+## High Priority
+
+- [ ] FALSE POSITIVE: test_context_does_not_override_core_keys (test_logger.py) uses a non-colliding
+      context key so it can never fail. Underlying source bug: Logger._log() calls entry.update(context)
+      which silently clobbers core keys (message, level, timestamp). Fix: use entry.setdefault() or
+      filter reserved keys before merging context.
+
+- [ ] DUPLICATE TEST: test_404_no_matching_path and test_404_sibling_path (test_router.py) are
+      byte-for-byte identical. Remove one; if sibling path was intended, use a distinct path like /a/b.
+
+- [ ] DUPLICATE COVERAGE: test_error_middleware.py tests the 2048-char / 10MB boundaries twice — once
+      async (through error_middleware) and once sync (calling _validate_request directly). The async
+      tests add no new assertions. Collapse to one sync unit test + one smoke-check integration test.
+
+- [ ] MISLEADING TEST: test_empty_body_handled (test_server.py) sends the same request as
+      test_health_returns_200 with no distinct assertion. Replace with a POST that has Content-Length: 0.
+
+## Medium Priority
+
+- [ ] COVERAGE GAP: logging_middleware has no test for when call_next raises. The middleware has no
+      exception handling, so an exception propagates and the logger.info line is skipped. This is the
+      most common real-world failure path and is completely untested.
+
+- [ ] COVERAGE GAP: include_router silently overwrites an existing handler when both routers define the
+      same route. Behavior is untested and undocumented. Add a test that documents the "last-in wins"
+      behavior (sub-router overwrites main router).
+
+- [ ] COVERAGE GAP: No test exercises multi-segment dynamic routes (e.g. /users/:uid<int>/posts/:pid<int>).
+      Both dynamic nodes need to chain correctly through the trie.
+
+- [ ] COVERAGE GAP: Router.put() and Router.delete() are never exercised in any test. Add at least one
+      test per method.
+
+- [ ] COVERAGE GAP: 8 exception classes have zero test coverage — NotAcceptable (406), RequestTimeout
+      (408), PreconditionFailed (412), ExpectationFailed (417), NotImplemented (501), BadGateway (502),
+      ResourceLocked (423), DependencyError (424). Add a parametrized status-code test for each.
+
+- [ ] COVERAGE GAP: create_http_exception() factory is only tested for 4 of its 26 mapped status codes.
+      Add a parametrized test sweeping all mapped codes and asserting isinstance(result, expected_class).
+
+- [ ] COVERAGE GAP: Logger drain-before-shutdown is untested. The while True: get_nowait() drain loop
+      in LoggerThread.run should still write queued items after stop() is called. Add a test that enqueues
+      items with a long flush_interval, calls stop()+join(), then reads the file to confirm all items written.
+
+## Low Priority
+
+- [ ] INCONSISTENCY: pytestmark = pytest.mark.asyncio is present in test_middleware_pipeline.py and
+      test_logging_middleware.py but absent from the other async test files. With asyncio_mode=auto set
+      in pyproject.toml the mark is redundant. Remove it from the two files that have it.
+
+- [ ] DEAD CODE: async_handler_200 fixture in conftest.py is defined but never used by any test file.
+      Remove it or convert to a plain helper function.
+
+- [ ] DEAD CODE: STATUS_REASONS dict in framework/types.py (line 63) is not referenced anywhere in the
+      framework source. Either delete it or add tests if it is intended for future use.
+
+- [ ] SOURCE BUG (untestable dead code): async def make(...) closure inside AppMiddleware.build()
+      (middleware.py line 20) is never called — the very next line replaces handler with
+      awaitable_wrapper() directly. The closure is unreachable. Remove it.
+
+- [ ] FLAKY: time.sleep(0.05) in three test_logger.py file tests is racy on slow machines. Replace with
+      LoggerThread.join(timeout=2) after stop() and a definitive queue-empty check rather than a fixed sleep.
